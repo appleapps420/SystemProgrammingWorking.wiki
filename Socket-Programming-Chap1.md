@@ -77,3 +77,158 @@ After a datagram socket has been connected:
 
 The obvious advantage of setting the peer for a datagram socket is that we can use simpler I/O system calls when  transmitting data on the socket. We no longer need to use sendto() with dest_addr and addrlen arguments, but can instead use write(). Setting the peer is useful primarily in an application that needs to send multiple datagrams to a single peer (which is typical of some datagram clients).
 
+```c++
+#include "us_xfr.h"
+#define BACKLOG 5
+int
+main(int argc, char *argv[])
+{
+	struct sockaddr_un addr;
+	int sfd, cfd;
+	ssize_t numRead;
+	char buf[BUF_SIZE];
+	sfd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (sfd == -1)
+		errExit("socket");
+	/* Construct server socket address, bind socket to it,
+	and make this a listening socket */
+	if (remove(SV_SOCK_PATH) == -1 && errno != ENOENT)
+		errExit("remove-%s", SV_SOCK_PATH);
+	memset(&addr, 0, sizeof(struct sockaddr_un));
+	addr.sun_family = AF_UNIX;
+	strncpy(addr.sun_path, SV_SOCK_PATH, sizeof(addr.sun_path) - 1);
+	if (bind(sfd, (struct sockaddr *) &addr, sizeof(struct sockaddr_un)) == -1)
+		errExit("bind");
+	if (listen(sfd, BACKLOG) == -1)
+		errExit("listen");
+	for (;;) { /* Handle client connections iteratively */
+			   /* Accept a connection. The connection is returned on a new
+			   socket, 'cfd'; the listening socket ('sfd') remains open
+			   and can be used to accept further connections. */
+		cfd = accept(sfd, NULL, NULL);
+		if (cfd == -1)
+			errExit("accept");
+		/* Transfer data from connected socket to stdout until EOF */
+		while ((numRead = read(cfd, buf, BUF_SIZE)) > 0)
+			if (write(STDOUT_FILENO, buf, numRead) != numRead)
+				fatal("partial/failed write");
+		if (numRead == -1)
+			errExit("read");
+	Sockets: UNIX Domain 1169
+		if (close(cfd) == -1)
+			errMsg("close");
+	}
+}
+–––––––––––––––––––––––––––––––––––––––––––––––––––––– sockets / us_xfr_sv.c
+Listing 57 - 4: A simple UNIX domain stream socket client
+–––––––––––––––––––––––––––––––––––––––––––––––––––––– sockets / us_xfr_cl.c
+#include "us_xfr.h"
+int
+main(int argc, char *argv[])
+{
+	struct sockaddr_un addr;
+	int sfd;
+	ssize_t numRead;
+	char buf[BUF_SIZE];
+	sfd = socket(AF_UNIX, SOCK_STREAM, 0); /* Create client socket */
+	if (sfd == -1)
+		errExit("socket");
+	/* Construct server address, and make the connection */
+	memset(&addr, 0, sizeof(struct sockaddr_un));
+	addr.sun_family = AF_UNIX;
+	strncpy(addr.sun_path, SV_SOCK_PATH, sizeof(addr.sun_path) - 1);
+	if (connect(sfd, (struct sockaddr *) &addr,
+		sizeof(struct sockaddr_un)) == -1)
+		errExit("connect");
+	/* Copy stdin to socket */
+	while ((numRead = read(STDIN_FILENO, buf, BUF_SIZE)) > 0)
+		if (write(sfd, buf, numRead) != numRead)
+			fatal("partial/failed write");
+	if (numRead == -1)
+		errExit("read");
+	exit(EXIT_SUCCESS); /* Closes our socket; server sees EOF */
+}
+```
+**Datagram Sockets in the UNIX Domain**
+The server program (Listing 57-6) first creates a socket and binds it to a well-known address. (Beforehand, the server unlinks the pathname matching that address, in case the pathname already exists.) The server then enters an infinite loop, using recvfrom() to receive datagrams from clients, converting the received text to uppercase, and returning the converted text to the client using the address obtained via recvfrom().
+The client program (Listing 57-7) creates a socket and binds the socket to an address, so that the server can send its reply. The client address is made unique by including the client’s process ID in the pathname. The client then loops,  ending each of its command-line arguments as a separate message to the server. After sending each message, the client reads the server response and displays it on standard output.
+```c++
+int
+main(int argc, char *argv[])
+{
+	struct sockaddr_un svaddr, claddr;
+	int sfd, j;
+	ssize_t numBytes;
+	socklen_t len;
+	char buf[BUF_SIZE];
+	sfd = socket(AF_UNIX, SOCK_DGRAM, 0); /* Create server socket */
+	if (sfd == -1)
+		errExit("socket");
+	/* Construct well-known address and bind server socket to it */
+	if (remove(SV_SOCK_PATH) == -1 && errno != ENOENT)
+		errExit("remove-%s", SV_SOCK_PATH);
+	memset(&svaddr, 0, sizeof(struct sockaddr_un));
+	svaddr.sun_family = AF_UNIX;
+	strncpy(svaddr.sun_path, SV_SOCK_PATH, sizeof(svaddr.sun_path) - 1);
+	if (bind(sfd, (struct sockaddr *) &svaddr, sizeof(struct sockaddr_un)) == -1)
+		errExit("bind");
+	/* Receive messages, convert to uppercase, and return to client */
+	for (;;) {
+		len = sizeof(struct sockaddr_un);
+		numBytes = recvfrom(sfd, buf, BUF_SIZE, 0,
+			(struct sockaddr *) &claddr, &len);
+		if (numBytes == -1)
+			errExit("recvfrom");
+		printf("Server received %ld bytes from %s\n", (long)numBytes,
+			claddr.sun_path);
+		for (j = 0; j < numBytes; j++)
+			buf[j] = toupper((unsigned char)buf[j]);
+		if (sendto(sfd, buf, numBytes, 0, (struct sockaddr *) &claddr, len) !=
+			numBytes)
+			fatal("sendto");
+	}
+}
+––––––––––––––––––––––––––––––––––––––––––––––––––––– sockets / ud_ucase_sv.c
+Sockets : UNIX Domain 1173
+	Listing 57 - 7 : A simple UNIX domain datagram client
+	––––––––––––––––––––––––––––––––––––––––––––––––––––– sockets / ud_ucase_cl.c
+#include "ud_ucase.h"
+	int
+	main(int argc, char *argv[])
+{
+	struct sockaddr_un svaddr, claddr;
+	int sfd, j;
+	size_t msgLen;
+	ssize_t numBytes;
+	char resp[BUF_SIZE];
+	if (argc < 2 || strcmp(argv[1], "--help") == 0)
+		usageErr("%s msg...\n", argv[0]);
+	/* Create client socket; bind to unique pathname (based on PID) */
+	sfd = socket(AF_UNIX, SOCK_DGRAM, 0);
+	if (sfd == -1)
+		errExit("socket");
+	memset(&claddr, 0, sizeof(struct sockaddr_un));
+	claddr.sun_family = AF_UNIX;
+	snprintf(claddr.sun_path, sizeof(claddr.sun_path),
+		"/tmp/ud_ucase_cl.%ld", (long)getpid());
+	if (bind(sfd, (struct sockaddr *) &claddr, sizeof(struct sockaddr_un)) == -1)
+		errExit("bind");
+	/* Construct address of server */
+	memset(&svaddr, 0, sizeof(struct sockaddr_un));
+	svaddr.sun_family = AF_UNIX;
+	strncpy(svaddr.sun_path, SV_SOCK_PATH, sizeof(svaddr.sun_path) - 1);
+	/* Send messages to server; echo responses on stdout */
+	for (j = 1; j < argc; j++) {
+		msgLen = strlen(argv[j]); /* May be longer than BUF_SIZE */
+		if (sendto(sfd, argv[j], msgLen, 0, (struct sockaddr *) &svaddr,
+			sizeof(struct sockaddr_un)) != msgLen)
+			fatal("sendto");
+		numBytes = recvfrom(sfd, resp, BUF_SIZE, 0, NULL, NULL);
+		if (numBytes == -1)
+			errExit("recvfrom");
+		printf("Response %d: %.*s\n", j, (int)numBytes, resp);
+	}
+	remove(claddr.sun_path); /* Remove client socket pathname */
+	exit(EXIT_SUCCESS);
+}
+```
