@@ -232,3 +232,38 @@ Sockets : UNIX Domain 1173
 	exit(EXIT_SUCCESS);
 }
 ```
+**Creating a Connected Socket Pair: socketpair()**
+Sometimes, it is useful for a single process to create a pair of sockets and connect them together. This could be done using two calls to socket(), a call to bind(), and then either calls to listen(), connect(), and accept() (for stream sockets), or a call to connect() (for datagram sockets).
+```c++
+#include <sys/socket.h>
+int socketpair(int domain, int type, int protocol, int sockfd[2]);
+```
+This socketpair() system call can be used only in the UNIX domain; that is, domain must be specified as AF_UNIX. (This restriction applies on most implementations, and is logical, since the socket pair is created on a single host system.) The socket type may be specified as either SOCK_DGRAM or SOCK_STREAM. The protocol argument must be specified as 0. The sockfd array returns the file descriptors referring to the two connected sockets.
+Typically, a socket pair is used in a similar fashion to a pipe. After the socketpair() call, the process then creates a child via fork(). The child inherits copies of the parent’s file descriptors, including the descriptors referring to the socket pair. Thus, the parent and child can use the socket pair for IPC.
+
+**The Linux Abstract Socket Namespace**
+We don’t need to worry about possible collisions with existing names in the file system.
+􀁺 It is not necessary to unlink the socket pathname when we have finished using the socket. The abstract name is automatically removed when the socket is closed.
+􀁺 We don’t need to create a file-system pathname for the socket. This may be useful in a chroot environment, or if we don’t have write access to a file system.
+```c++
+#include <sys/socket.h>
+int socketpair(int domain, int type, int protocol, int sockfd[2]);
+Returns 0 on success, or –1 on error
+```
+To create an abstract binding, we specify the first byte of the sun_path field as a null byte (\0). This distinguishes abstract socket names from conventional UNIX domain socket pathnames, which consist of a string of one or more nonnull bytes terminated by a null byte. The remaining bytes of the sun_path field then define the abstract name for the socket. These bytes are interpreted in their entirety, rather than as a null-terminated string.
+```c++
+Listing 57-8: Creating an abstract socket binding
+––––––––––––––––––––––––––––––––––––––––––––– from sockets/us_abstract_bind.c
+struct sockaddr_un addr;
+memset(&addr, 0, sizeof(struct sockaddr_un)); /* Clear address structure */
+addr.sun_family = AF_UNIX; /* UNIX domain address */
+/* addr.sun_path[0] has already been set to 0 by memset() */
+strncpy(&addr.sun_path[1], "xyz", sizeof(addr.sun_path) - 2);
+/* Abstract name is "xyz" followed by null bytes */
+sockfd = socket(AF_UNIX, SOCK_STREAM, 0);
+if (sockfd == -1)
+errExit("socket");
+if (bind(sockfd, (struct sockaddr *) &addr,
+sizeof(struct sockaddr_un)) == -1)
+errExit("bind");
+```
