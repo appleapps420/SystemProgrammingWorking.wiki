@@ -8,8 +8,8 @@ Socket Programming..
 Stream sockets (SOCK_STREAM) provide a reliable, bidirectional, byte-stream communication channel. 
 Datagram sockets (SOCK_DGRAM) allow data to be exchanged in the form of messages 
 called datagrams. Socket I/O can be performed using the conventional read() and write() system calls, 
-or using a range of socket-specific system calls (e.g., send(), recv(), sendto(), and recvfrom()). By default, these system calls block if the I/O operation can’t be completed immediately. Nonblocking I/O is also possible, by using the fcntl() F_SETFL operation (Section 5.3) to enable the O_NONBLOCK open file status flag.
-```
+or using a range of socket-specific system calls ( ```e.g., send(), recv(), sendto(), and recvfrom() ```). By default, these system calls block if the I/O operation can’t be completed immediately. Nonblocking I/O is also possible, by using the fcntl() F_SETFL operation (Section 5.3) to enable the O_NONBLOCK open file status flag.
+```c++
 #include <sys/socket.h>
 int socket(int domain, int type, int protocol);
 Returns file descriptor on success, or –1 on error
@@ -25,7 +25,7 @@ int listen(int sockfd, int backlog);
 int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen);
 ```
 The key point to understand about accept() is that it creates a new socket, and it is this new socket that is connected to the peer socket that performed the connect(). A file descriptor for the connected socket is returned as the function result of the accept() call. Upon return from accept(), this integer is set to indicate the number of bytes of data actually copied into the buffer. If we are not interested in the address of the peer socket, then addr and addrlen should be specified as NULL and 0, respectively. (If desired, we can retrieve the peer’s address later using the getpeername() system call. 
-```
+```c++
 #include <sys/socket.h>
 int connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen);
 
@@ -55,7 +55,7 @@ by sending a datagram to that address. (In some domains—notably the UNIX domai
 3. To send a datagram, an application calls sendto(), which takes as one of its arguments  the address of the socket to which the datagram is to be sent. This is analogous to putting the recipient’s address on a letter and posting it. 
 4. In order to receive a datagram, an application calls recvfrom(), which may block if no datagram has yet arrived. Because recvfrom() allows us to obtain the address of the sender, we can send a reply if desired. (This is useful if the sender’s socket is bound to an address that is not well known, which is typical of a client.) Here, we stretch the analogy a little, since there is no requirement that a posted letter is marked with the sender’s address. 
 5. When the socket is no longer needed, the application closes it using close(). Just as with the postal system, when multiple datagrams (letters) are sent from one address to another, there is no guarantee that they will arrive in the order they were sent, or even arrive at all. Datagrams add one further possibility not present in the postal system: since the underlying networking protocols may sometimes retransmit a data packet, the same datagram could arrive more than once.
-```
+```c++
 #include <sys/socket.h>
 ssize_t recvfrom(int sockfd, void *buffer, size_t length, int flags, struct sockaddr *src_addr, socklen_t *addrlen);
 
